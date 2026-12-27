@@ -1,7 +1,7 @@
 name: doorglance-gateway
 services:
   gateway:
-    image: ${DOORGLANCE_IMAGE:-ghcr.io/vattun/doorglance-gateway:1.1.0}
+    image: ${DOORGLANCE_IMAGE:-ghcr.io/vattun/doorglance-gateway:1.2.0}
     init: true
     restart: unless-stopped
     ports:

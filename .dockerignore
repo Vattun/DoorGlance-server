@@ -9,3 +9,4 @@
 !test_gateway.py
 !test_setup_pairing.py
 !test_qr.py
+!test_startup.py

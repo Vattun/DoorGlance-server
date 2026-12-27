@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Interactive DoorGlance setup; credentials stay on this server."""
-import argparse, getpass, hashlib, hmac, http.client, ipaddress, json, os, re, secrets, ssl, subprocess
+import argparse, getpass, hashlib, hmac, http.client, ipaddress, json, os, re, secrets, ssl, subprocess, warnings
 from pathlib import Path
 from urllib.parse import urlsplit
 from gateway import load_config
@@ -84,7 +84,13 @@ def main():
     pin=ask("Enter independently verified Protect SHA-256").replace(":","").replace(" ","")
     if not re.fullmatch(r"[a-fA-F0-9]{64}",pin):raise ValueError("Verified SHA-256 required")
     for port in (443,7441): c,_=connection(port,pin); c.close()
-    key=getpass.getpass("Protect API key"+(" (Enter to keep existing)" if old else "")+": ").strip() or old.get("api_key","")
+    # Never allow getpass to fall back to echoing a private API key.
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            key=getpass.getpass("Protect API key"+(" (Enter to keep existing)" if old else "")+": ").strip() or old.get("api_key","")
+    except getpass.GetPassWarning:
+        raise ValueError("Private terminal required for API key input") from None
     if not key:raise ValueError("API key required")
     def api_get(path):
         c,_=connection(443,pin)
