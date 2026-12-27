@@ -1,0 +1,111 @@
+name: DoorGlance Gateway
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the tested release (main branch only)'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['VERSION']
+permissions:
+  contents: read
+concurrency:
+  group: doorglance-gateway-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      publish: ${{ steps.meta.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Determine server version and image name
+        id: meta
+        shell: bash
+        env:
+          MANUAL_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          VERSION=$(cat VERSION)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          PUBLISH=false
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "gateway-v$VERSION" ]]
+            [[ "$GITHUB_EVENT_NAME" == push ]] && PUBLISH=true
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == push || "$MANUAL_PUBLISH" == true ]]; then PUBLISH=true; fi
+          fi
+          # Do not publish a version already tagged at a different commit.
+          if [[ "$PUBLISH" == true ]]; then
+            TAG="refs/tags/gateway-v$VERSION"
+            REFS=$(git ls-remote origin "$TAG" "$TAG^{}")
+            SHA=$(printf '%s\n' "$REFS" | awk -v ref="$TAG^{}" '$2==ref {print $1}')
+            if [[ -z "$SHA" ]]; then SHA=$(printf '%s\n' "$REFS" | awk -v ref="$TAG" '$2==ref {print $1}'); fi
+            if [[ -n "$SHA" && "$SHA" != "$GITHUB_SHA" ]]; then
+              echo "Version already tagged at a different commit; bump VERSION." >&2
+              exit 1
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/doorglance-gateway" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - name: Build and test both architectures
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: test
+          platforms: linux/amd64,linux/arm64
+          push: false
+          outputs: type=cacheonly
+      - name: Log in to GitHub Container Registry
+        if: steps.meta.outputs.publish == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish tested runtime images
+        if: steps.meta.outputs.publish == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.image }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+  tag:
+    needs: build
+    if: needs.build.outputs.publish == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Create immutable server version tag after successful publish
+        shell: bash
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          TAG="refs/tags/gateway-v$VERSION"
+          REFS=$(git ls-remote origin "$TAG" "$TAG^{}")
+          SHA=$(printf '%s\n' "$REFS" | awk -v ref="$TAG^{}" '$2==ref {print $1}')
+          if [[ -z "$SHA" ]]; then SHA=$(printf '%s\n' "$REFS" | awk -v ref="$TAG" '$2==ref {print $1}'); fi
+          if [[ -n "$SHA" ]]; then [[ "$SHA" == "$GITHUB_SHA" ]]; exit; fi
+          git tag "gateway-v$VERSION" "$GITHUB_SHA"
+          git push origin "$TAG"
