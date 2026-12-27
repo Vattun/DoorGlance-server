@@ -1,0 +1,11 @@
+*
+!gateway.py
+!configure.py
+!check.py
+!pair.py
+!entrypoint.sh
+!VERSION
+!Dockerfile
+!test_gateway.py
+!test_setup_pairing.py
+!test_qr.py

@@ -1,0 +1,19 @@
+name: doorglance-gateway
+services:
+  gateway:
+    image: ${DOORGLANCE_IMAGE:-ghcr.io/vattun/doorglance-gateway:1.1.0}
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${DOORGLANCE_BIND_IP:?Set DOORGLANCE_BIND_IP to the server's DMZ IPv4 address}:${DOORGLANCE_HOST_PORT:-443}:8443/tcp"
+    volumes:
+      - gateway-data:/var/lib/doorglance
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    pids_limit: 128
+volumes:
+  gateway-data:

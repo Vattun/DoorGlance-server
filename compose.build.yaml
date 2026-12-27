@@ -1,0 +1,6 @@
+services:
+  gateway:
+    image: ${DOORGLANCE_IMAGE:-doorglance-gateway:1.1.0}
+    build:
+      context: .
+      target: runtime
