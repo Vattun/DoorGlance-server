@@ -4,18 +4,37 @@ Self-hosted gateway for a compatible [DoorGlance Android client](https://github.
 
 **Early server release:** the public DoorGlance Android 1.0.9 APK is Wi-Fi-only. Its local setup QR is not a gateway QR. External access and gateway QR scanning will be enabled in a compatible Android release later. You can install and preflight the server now without opening it to the internet. This release does not change or replace any Android APK.
 
+## Supported Proxmox versions
+
+**Proxmox VE 9.1 or later is required. Proxmox VE 9.0, 8.x and older releases are not supported.** Use an up-to-date supported Proxmox installation. Proxmox VE 9.1 introduced native OCI image imports, so Docker images can be used as LXC application-container templates without installing Docker on the Proxmox host or enabling nesting.
+
 ## Choose your deployment
 
 | Method | When to use |
 |---|---|
-| Proxmox LXC (recommended for Proxmox) | Dedicated unprivileged Debian 13 container; no nested Docker needed. Works on supported Debian Intel/AMD and ARM architectures. |
-| Docker Compose | Existing Linux Docker host or dedicated VM; image for `linux/amd64` and planned registry build for `linux/arm64`. |
+| Proxmox VE 9.1+ — native LXC | Dedicated unprivileged Debian 13 container; no nested Docker needed. Supported installation for this gateway release. |
+| Proxmox VE 9.1+ — OCI application container | Direct registry import is available in Proxmox; the gateway's interactive first-start setup for this deployment method is not yet validated. See the OCI note below. |
+| Docker Compose | Existing Linux Docker host or dedicated VM; public images for `linux/amd64` and `linux/arm64`. |
 
 The gateway requires an enabled UniFi Protect RTSPS stream, a Protect integration API key, network connectivity to the controller and camera, and independently verified Protect certificate fingerprint. A gateway DNS name or IPv4 address is entered at setup; do not hardcode your home network into the package.
 
 Use a separate DMZ address with restricted access to Protect and the chosen camera. Keep WAN forwarding **disabled** until the external-access Android client is ready, the local preflight succeeds, and you deliberately choose to expose the gateway. Do not expose Protect itself via the internet.
 
-## Option A — Proxmox LXC (native)
+## Proxmox — direct OCI image import (9.1+)
+
+Proxmox VE 9.1 or newer can pull the public gateway image from GitHub Container Registry. To locate it, select **Server View**, expand the Proxmox node, and select the `local` storage (not `local-lvm`). Select **CT Templates → Pull from OCI Registry**. The storage must have the **Container template** content type (`vztmpl`) enabled; check `Datacenter → Storage → local → Edit` if the tab is missing.
+
+| Field | Value |
+|---|---|
+| Reference | `ghcr.io/vattun/doorglance-gateway` |
+| Tag | `1.1.0` |
+| Authentication | None (public image) |
+
+The imported OCI image can be selected in the **Create CT** wizard. Unlike Docker Compose, a native OCI application container does not use Compose's host-port mapping; its gateway normally listens directly on TCP 8443. Persistent configuration belongs in `/var/lib/doorglance`, writable by UID/GID 10001.
+
+**Current limitation:** version 1.1.0 requires configuration before its normal entrypoint starts; direct OCI import does not automatically run interactive setup. The Proxmox-native OCI first-start setup and persistent volume behavior are not yet validated for DoorGlance. For a working installation of 1.1.0 on supported Proxmox versions, use Option A below (or Docker Compose in a separate VM). Do not expose an unconfigured gateway to the internet.
+
+## Option A — Proxmox LXC (native, Proxmox VE 9.1+ only)
 1. In Proxmox, download the official Debian 13 standard LXC template.
 2. Create a fresh **unprivileged** LXC with a unique ID, a static DMZ IPv4 address, appropriate VLAN and gateway, and automatic start at boot. Suggested initial resources: 1–2 vCPU, 1 GiB RAM, 8 GiB disk. Do not enable privileged mode or nesting merely for DoorGlance.
 3. Start it. In its console, as root, clone the server repository (or extract its source archive into `/root/`; use `pct push` if needed). **Do not run the installer on the Proxmox host!**
